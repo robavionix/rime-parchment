@@ -30,7 +30,10 @@ for required in vendor/rime-ice/rime_ice.schema.yaml \
                 src/melt_eng.dict.yaml src/en_dicts/en_merged.dict.yaml \
                 src/custom_phrase.txt src/patches/default.custom.yaml \
                 src/patches/melt_eng.custom.yaml src/patches/rime_ice.custom.yaml \
-                src/lua/en_auto_space_processor.lua src/lua/en_auto_space_filter.lua; do
+                src/lua/en_auto_space_processor.lua src/lua/en_auto_space_filter.lua \
+                src/lua/t9_backspace_guard.lua \
+                src/lua/en_spell_filter.lua src/lua/en_spell_words.lua \
+                src/lua/drop_words_filter.lua; do
   if [ ! -f "$required" ]; then
     echo "错误：缺少构建输入 $required（原产物未改动）" >&2
     exit 1
@@ -41,6 +44,8 @@ mkdir -p "$OUT"
 
 echo "[1/4] 复制上游雾凇基底"
 cp -r vendor/rime-ice/. "$OUT/"
+rm -rf "$OUT/build" "$OUT/.git" "$OUT/.github"
+find "$OUT" -name .DS_Store -delete
 
 echo "[2/4] 精简无用文件"
 # ── 其它平台的界面配置（本项目只面向 iOS 元书）──
@@ -79,6 +84,7 @@ cp src/lua/*.lua                   "$OUT/lua/"       # 新增：本项目自己�
 cp src/patches/melt_eng.custom.yaml "$OUT/"
 cp src/patches/default.custom.yaml  "$OUT/"
 
+# 不在构建时修改上游词库。可选过滤仅作用于本地候选。
 # t9 方案已废弃（5.0），其文件不再随包分发
 rm -f "$OUT/t9.schema.yaml" "$OUT/lua/t9_preedit.lua"
 

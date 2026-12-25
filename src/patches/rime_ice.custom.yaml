@@ -4,7 +4,7 @@
 # 因此本方案的取向与上游默认相反：英文是一等公民，不是偶尔冒头的干扰项。
 
 patch:
-  schema/version: "5.2"
+  schema/version: "5.6.1"
 
   # ════════════════════════════════════════════════════════
   # 拼写规则（5.1 起整表重定义）
@@ -206,6 +206,7 @@ patch:
   #       对本项目人群而言，这项收益远小于它对英文输入的破坏。
   # 若想恢复：把下面第一行的注释解开即可。
   engine/filters:
+    - lua_filter@*drop_words_filter                 # 可选的候选过滤
     # - lua_filter@*corrector                       # 错音错字提示（已禁用，见上）
     # - reverse_lookup_filter@radical_reverse_lookup  # 部件拆字滤镜（已移除，见下）
     - lua_filter@*autocap_filter                    # 英文自动大写
@@ -220,6 +221,11 @@ patch:
     - uniquifier                                    # 去重
 
   # ════════════════════════════════════════════════════════
+  # 可选的候选过滤。默认空列表，保留完整词库。
+  # 仅在自己的配置副本中设置 drop_words，匹配任意子串都会隐藏候选。
+  drop_words: []
+
+  # ════════════════════════════════════════════════════════
   # 连续打英文单词时自动补空格（5.2）
   # ════════════════════════════════════════════════════════
   # 之前连着打两个英文单词会粘在一起（helloworld），不管是点选候选、按空格选，
@@ -232,13 +238,12 @@ patch:
   # 「hello ,」，而 Rime 删不掉已经上屏的字符。只在上一次上屏的是英文、且之后
   # 没有别的键进过输入框时才补。取舍与细节写在 lua/en_auto_space_processor.lua 开头。
   #
-  # 位置用 @before 1：九宫格那段另有一条 `@before 0: t9_processor`。两条谁先生效
-  # 结果都对 —— 本条只要求排在 express_editor（处理回车的那个）之前。
-  engine/processors/@before 1: lua_processor@*en_auto_space_processor
+  # 处理器挂在下面「处理器」一节的 engine/processors 表里，只要求排在 express_editor
+  # （处理回车的那个）之前。
 
   # 上一个英文单词上屏后超过这么多秒就不再补（0 = 不限）。挪光标、切 App、
-  # 点发送按钮，Rime 都看不见，只能靠时间兜底。要关掉整个功能：注释掉上面那行
-  # 处理器即可，滤镜没有处理器记状态就不会动任何候选。
+  # 点发送按钮，Rime 都看不见，只能靠时间兜底。要关掉整个功能：注释掉 engine/processors
+  # 里 en_auto_space_processor 那一行即可，滤镜没有处理器记状态就不会动任何候选。
   en_auto_space/timeout: 10
 
   # ════════════════════════════════════════════════════════
@@ -341,6 +346,49 @@ patch:
 
 
   # ════════════════════════════════════════════════════════
+  # 处理器（5.3 起整表重定义）
+  # ════════════════════════════════════════════════════════
+  # 此前是往上游的表里插两条（`@before 0: t9_processor`、`@before 1: en_auto_space`）。
+  # 5.3 要在 t9_processor **前面**再排一个组件，三条 @before 的编号互相牵连：删掉其中
+  # 一条，另两条就落到别的位置。改成整表，次序一眼看得见，删哪一行就只少哪一个。
+  # 自己加的是前三行，其余是上游原有的九个，次序未动（package_release.py 打包时会核对）。
+  #
+  # ── 26 键退格：不让九宫格处理器把字母还原成数字（5.3）──
+  # 症状：26 键上打 surprise，按一下退格，整个词变成 ruqsshsd，候选全是中文。
+  #
+  # 成因：九宫格并进本方案后（5.0），元书的 t9_processor 对 26 键也生效。它把
+  # 输入框里的字母一律看成「九宫格上从拼音栏选定的拼音」，退格时先撤销选定 ——
+  # 字母还原成键位数字。surprise 就成了 78777473，按九宫格重新解读；预编辑区按
+  # 首选「如前所述」的拼音逐位显示：ru q s sh，剩下两位 s d。
+  # 与拼音纠错规则无关（摘掉全部纠错，现象一模一样）。
+  #
+  # 修法：lua/t9_backspace_guard.lua 排在 t9_processor **前面**。一段输入里没按过
+  # 数字键（= 26 键打的），退格就由它按 librime 原样处理，不往下传；按过数字键的
+  # （九宫格）一个键都不拦。
+  #
+  # ⚠️ 元书文档写「t9_processor 必须添加在首个位置」，现在它前面多了这个只管退格的
+  #    组件。若装上后九宫格反而异常（预编辑不显示拼音、数字直接上屏），删掉
+  #    t9_backspace_guard 那一行即可：t9_processor 回到首位，与 5.2 完全相同。
+  # ⚠️ 若 26 键出现别的异常（字母输入不响应、预编辑错乱），要删的是 t9_processor
+  #    那一行。删掉后中文照打，只是九宫格预编辑区会显示数字串而非拼音。
+  engine/processors:
+    # ── 九宫格才需要的两个（T9-ONLY BEGIN：安卓构建剥掉这两行）──
+    - lua_processor@*t9_backspace_guard             # 26 键退格不交给 t9_processor（5.3，见上）
+    - t9_processor                                  # 元书原生九宫格处理器（见下面九宫格一节）
+    # ── （T9-ONLY END）──
+    - lua_processor@*en_auto_space_processor        # 连续打英文单词时补空格（5.2，见上）
+    - lua_processor@*select_character               # 以词定字 —— 自此以下为上游原有
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+
+
+  # ════════════════════════════════════════════════════════
   # 九宫格并入本方案（T9-ONLY BEGIN）
   # ════════════════════════════════════════════════════════
   # 背景：元书记住的是**上次用过的 Rime 方案**，而键盘布局由皮肤的
@@ -369,13 +417,9 @@ patch:
   # 反引号不进 initials，沿用上游做法（让单个 ` 能直接上屏）。
   speller/initials: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA9876543210
 
-  # 元书原生九宫格处理器，负责把数字串还原成拼音显示在预编辑区。
-  #
-  # ⚠️ 它是元书编译进 App 的组件，不属于 librime（故安卓构建会剥离本段）。
-  # ⚠️ 若 26 键出现异常（字母输入不响应、预编辑错乱），**第一个要删的就是这行**。
-  #    删掉后中文照打，只是九宫格预编辑区会显示数字串而非拼音。
-  engine/processors/@before 0: t9_processor
-
+  # 元书原生九宫格处理器 t9_processor，负责把数字串还原成拼音显示在预编辑区。
+  # 它挂在上面「处理器」一节的 engine/processors 表里（5.2 及以前是这里的一条
+  # `@before 0`）。它是元书编译进 App 的组件，不属于 librime，故安卓构建会把它剥掉。
   t9:
     isDisplayOriginalPreedit: false
 

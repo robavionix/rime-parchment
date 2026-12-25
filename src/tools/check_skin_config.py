@@ -4,6 +4,7 @@ python src/tools/check_skin_config.py <rime目录> <皮肤目录> [<皮肤目录
 皮肤目录必须直接包含 config.yaml、light/、dark/。
 """
 import sys
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -27,18 +28,18 @@ def walk(value):
 
 def check_source(skin):
     """确认手机重新运行 main.jsonnet 后不会恢复成另一份配置。"""
-    executable = Path(__file__).resolve().parents[2] / "tools/jsonnet.exe"
+    source = skin / "jsonnet/main.jsonnet"
+    executable = shutil.which("jsonnet") or str(Path(__file__).resolve().parents[2] / "tools/jsonnet.exe")
     with tempfile.TemporaryDirectory(prefix="rime-skin-check-") as temporary:
         output = Path(temporary)
         for theme in ("light", "dark"):
             (output / theme).mkdir()
-        subprocess.run([str(executable), "-S", "-m", str(output), "--tla-code", "debug=true",
-                        str(skin / "jsonnet/main.jsonnet")], check=True, stdout=subprocess.DEVNULL)
-        generated = list(output.rglob("*.yaml"))
-        assert generated, f"{skin}: 未生成皮肤配置"
-        for path in generated:
-            actual = skin / path.relative_to(output)
-            assert actual.is_file() and read(path) == read(actual), f"源码和已编译皮肤不一致：{actual}"
+        subprocess.run([executable, "-S", "-m", str(output), "--tla-code", "debug=true",
+                        str(source)], check=True, stdout=subprocess.DEVNULL)
+        generated = {str(p.relative_to(output)): read(p) for p in output.rglob("*.yaml")}
+    assert generated, f"{skin}: 未生成皮肤配置"
+    for name, data in generated.items():
+        assert read(skin / name) == data, f"源码和已编译皮肤不一致：{name}"
     print(f"PASS {skin.name}: Jsonnet 源码与已编译配置一致")
 
 

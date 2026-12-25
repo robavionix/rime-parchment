@@ -3,10 +3,7 @@
 [元书输入法](https://apps.apple.com/us/app/元书输入法/id6744464701)（iOS）的
 **输入方案 + 键盘皮肤**整套配置。
 
-当前公开版：**5.2**（2026-10-10）。修复纯英文选词后不立即添加空格的问题，
-同步个人版为 V10.3。公开版完整配置包、安卓包和三套 V5.2 配套皮肤均在
-[GitHub Releases 5.2](https://github.com/robavionix/rime-parchment/releases/tag/v5.2) 下载。
-本地构建产物位于 `dist/`，三套皮肤保持原有布局。
+公开版 **5.6.1** 提供英文拼写建议，修复 26 键退格误触发九宫格的问题。完整配置、安卓配置与羊皮纸皮肤在本地构建后存放于 `dist/`。
 
 适合同时有中英文混打输入需求的人群。
 
@@ -65,6 +62,10 @@ Rime 方案，键盘布局却由皮肤的 `primaryKeyboard` 固定**，两者各
 每一条的数据、量法、如何恢复，见 [docs/NOTES.md](docs/NOTES.md) 的「5.1」一节。
 量这些东西的工具在仓库里没有（它依赖本机的小狼毫），原理写在同一节。
 
+### 可选候选过滤
+
+默认保留完整词库。若要隐藏特定候选，请在安装后的 `rime_ice.custom.yaml` 副本中，把 `patch` 下的 `drop_words: []` 改为自己的字符串列表，再重新部署。过滤按子串匹配，过短的词可能误伤正常候选。恢复空列表即可关闭，原词库和输入历史均保留。
+
 ### 英文输入做了什么
 
 上游雾凇的默认取向是「中文为主，英文偶尔冒头」，本项目相反：
@@ -81,8 +82,20 @@ Rime 方案，键盘布局却由皮肤的 `primaryKeyboard` 固定**，两者各
   `were` 不再出 `we're`，`its` 不再出 `it's`，`sat` 不再出 `Saturday`，
   `may` 不再出 `May`。只有字面不成词的缩约写法照旧展开（`dont → don't`）
 
-英文这边**没有拼写纠错**（5.0 有，5.1 摘了，原因见上）。打错了就是没有候选，
-不会悄悄换成别的词。
+**拼写纠正只在纯英文键盘有，而且只往候选里加**（5.4）。打 `reaturant` 给出
+`restaurant`、打 `recieve` 给出 `receive`，但不动已有的候选：
+
+- 你打的串本身是词库里的词 → 不给建议
+- 词库给得出补全（多半还没打完）→ 补全照旧在前，建议最多两个排在最后
+- 词库什么都给不出 → 第一个候选是你打的原样，按空格上屏的仍是它；建议排在后面，
+  要自己点
+
+所以词库没收的人名、品牌、术语不会被换掉，只是旁边可能多两三个猜测。5.0 那套
+「把错拼直接当成正确单词的编码」的做法正是栽在这一点上，5.1 摘掉后没有恢复。
+在公开的常见错拼表上，建议的第一个就是正确词的约 88%，前三个里有的约 95%
+（数据与做法见 [docs/NOTES.md](docs/NOTES.md) 的「5.4」一节）。
+
+混打键盘仍然**没有拼写纠正**：打错了就是没有英文候选，不会悄悄换成别的词。
 
 **混打的固有代价**：一个英文单词如果本身就是合法拼音（`you`、`he`、`can`、
 `like`、`take`），首位出的是中文，英文排第二。这类在 3.7 万个英文词里有六百多个，
@@ -138,21 +151,17 @@ docs/NOTES.md        完整开发记录：每处改动的原因与踩过的坑
 
 ## 构建
 
-需要 [go-jsonnet](https://github.com/google/go-jsonnet)（皮肤）与 Python 3（词库）。
+使用 Python 3.10 或更新版本，安装 PyYAML 和 go-jsonnet 命令行工具。仓库已包含英文词库和皮肤编译结果。
 
 ```bash
-./fetch-upstream.sh                          # 首次：拉取上游雾凇基底
-./build.sh                                   # 编译皮肤
-python3 src/tools/build_en_dict.py <素材目录> vendor/rime-ice   # 重建英文词库（素材见脚本开头）
-./build-rime.sh                              # 组装 Rime 配置（iOS 元书版）
-./build-rime.sh android                      # 组装 Rime 配置（安卓版）
-python src/tools/package_release.py --public 5.2 --personal 10.3 --previous 10.2
-                                            # 校验并同步完整配置包与三套皮肤
+bash fetch-upstream.sh
+python3 src/tools/build_en_spell.py --check
+bash build-rime.sh
+bash build-rime.sh android
+python3 src/tools/package_release.py --public 5.6.1
 ```
 
-打包工具需要 PyYAML 和 `tools/jsonnet.exe`。打包前会核对皮肤源码与编译结果、
-键盘和方案绑定；打包后逐文件校验压缩包。个人版保留个人词库与语言模型，
-旧版目录和同名包在更新完成后由新版本替换。
+修改英文词库后运行 `python3 src/tools/build_en_spell.py`。修改皮肤源码后可用 Jsonnet 命令行工具执行 `bash build.sh`。打包前校验配置、皮肤和词库，打包后逐文件校验 ZIP。公开构建无需任何个人资料。
 
 皮肤也可在手机上编译：长按皮肤 → 「运行 main.jsonnet」。
 

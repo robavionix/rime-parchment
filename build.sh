@@ -10,7 +10,8 @@ DEBUG=true
 # jsonnet -m 不会自动创建子目录，必须预先建好
 mkdir -p skin/light skin/dark
 
-./tools/jsonnet.exe -S -m skin \
+JSONNET="${JSONNET:-$(command -v jsonnet || echo ./tools/jsonnet.exe)}"
+"$JSONNET" -S -m skin \
   --tla-code debug=$DEBUG \
   skin/jsonnet/main.jsonnet
 
